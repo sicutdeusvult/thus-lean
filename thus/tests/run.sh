@@ -152,6 +152,26 @@ run thus check no-such-file.lean
 ends 2 "thus check of a file that is not there"
 ok "thus check accepts the certificate the kernel program writes for a launch, and refuses an unfinished file"
 
+# --- a library of one's own, from the folder of its package
+
+mkdir -p "$work/mine/Mine"
+cd "$work/mine"
+printf 'name = "mine"\ndefaultTargets = ["Mine"]\n\n[[lean_lib]]\nname = "Mine"\n' > lakefile.toml
+printf 'import Mine.Sums\n' > Mine.lean
+printf 'import Thus\n\ntheorem Mine.two_shares (f : Nat → Nat) : Thus.sumTo f 2 = f 0 + f 1 := by\n  simp [Thus.sumTo]\n' > Mine/Sums.lean
+printf 'import Mine\n\ntheorem uses_mine : Thus.sumTo id 2 = 1 := by\n  rw [Mine.two_shares]; rfl\n' > Uses.lean
+run lake build
+ends 0 "lake build of a package that imports Thus"
+run thus audit Mine
+ends 0 "thus audit of a package's own library, from its folder"
+says "  1 theorem" "the package's theorem"
+says "ok: every proof is finished" "the package's verdict"
+run thus check Uses.lean
+ends 0 "thus check of a file that imports the package's library"
+says "ok: every proof is finished" "the file's verdict"
+cd "$work"
+ok "a Lake package can import Thus, and from its folder thus audit and thus check find its own library"
+
 run thus kernel version
 ends 0 "thus kernel version"
 [ -z "$want" ] || says "\"lean\":\"$want\"" "the kernel program was built by $want"

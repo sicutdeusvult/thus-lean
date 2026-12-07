@@ -3,7 +3,7 @@ THUS Lean: the audit behind `thus audit`. What every theorem of a compiled libra
 
   thus audit Thus                   the theorems THUS Lean brings
   thus audit --list Thus            the same, with every theorem and its axioms
-  lake env thus audit MyCoin        a library of your own, from inside its package
+  thus audit MyCoin                 a library of your own, from the folder of its package, once it is built
 
 It reads the compiled library the way an import does, but runs none of its code and loads none of its extensions: it reads
 declarations, the ones the kernel accepted when the library was built. Then it asks what every one of them rests on
@@ -127,7 +127,7 @@ def usage : String := "usage: thus audit [--list] [--json] <library> [<library> 
   thus audit --json Thus       the same, for a program to read
 
 A library is found the way an import is: it has to be built, and on Lean's search path.
-Inside a Lake package, run it as: lake env thus audit <library>
+Run from the folder of a Lake package, thus audit looks in that package too.
 
 Exit code 0: every proof is finished and rests on nothing but Lean's own three axioms.
 Exit code 1: something rests on more. Exit code 2: the library could not be read."
@@ -156,7 +156,7 @@ def main (args : List String) : IO UInt32 := do
     return if report.empty then 2 else if report.ok then 0 else 1
   catch e =>
     IO.eprintln s!"thus audit: {e}"
-    IO.eprintln "A library is found the way an import is: it has to be built, and on Lean's search path. Inside a Lake package, run: lake env thus audit <library>"
+    IO.eprintln "A library is found the way an import is: it has to be built, and on Lean's search path. Run from the folder of a Lake package, thus audit looks in that package too."
     return 2
 
 end ThusLean.Audit

@@ -25,8 +25,20 @@ thus: the tool of THUS Lean
                                   THUS's kernel program: is a launch stated well, and what goes on chain for it
 
 audit and check end with exit code 0 only when every proof is finished and rests on nothing but Lean's own three
-axioms: propext, Classical.choice and Quot.sound. Inside a Lake package, run them as: lake env thus ...
+axioms: propext, Classical.choice and Quot.sound. Run from the folder of a Lake package, they find that package's
+libraries as well, once it is built.
 USAGE
+}
+
+# From the folder of a Lake package, its libraries are in reach as well: Lake says where they are.
+project() {
+  if [ -z "${LEAN_PATH:-}" ] && { [ -f lakefile.toml ] || [ -f lakefile.lean ]; }; then
+    found=$("$root/bin/lake" env sh -c 'printf %s "${LEAN_PATH:-}"' 2>/dev/null) || found=
+    if [ -n "$found" ]; then
+      LEAN_PATH=$found
+      export LEAN_PATH
+    fi
+  fi
 }
 
 need() {
@@ -37,6 +49,7 @@ case ${1:-help} in
   audit)
     shift
     need "$share/audit.lean"
+    project
     exec "$lean" --run "$share/audit.lean" "$@"
     ;;
   theorems)
@@ -47,6 +60,7 @@ case ${1:-help} in
     shift
     [ $# -ge 1 ] || { echo "usage: thus check <file.lean> [<file.lean> ...]" >&2; exit 2; }
     need "$share/audit.lean"
+    project
     work=$(mktemp -d "${TMPDIR:-/tmp}/thus-check.XXXXXX")
     trap 'rm -rf "$work"' EXIT
     trap 'exit 130' INT TERM

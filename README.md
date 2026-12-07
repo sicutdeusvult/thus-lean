@@ -76,7 +76,8 @@ A proof may rest on Lean's own three axioms, `propext`, `Classical.choice` and `
 does not look at that switch: it reads what was compiled.
 
 `thus theorems` lists THUS's own theorems, each with the axioms it rests on. `thus audit --json` gives the same for
-a program to read. Inside a Lake package, run the tool as `lake env thus ...` so that it finds your libraries.
+a program to read. Run from the folder of a Lake package, `thus audit` and `thus check` find that package's
+libraries as well, once it is built.
 
 ## The same proof checker, and how every build shows it
 
@@ -114,6 +115,12 @@ What was checked, on which build, is in the release as `CHECKS.txt` and in the L
 - Like every proof in Lean, these rest on Lean's kernel being right and on its three axioms.
 - The theorems are built in for checking and for scripts. A program that is compiled to a binary and imports `Thus`
   still needs the library as a package of its own, as THUS's own kernel program has it.
+- Inside, this Lean takes itself for an official release named `4.36.0-thus.N`, because that is the only way to name
+  it without changing its source. Two things follow. Links to the reference manual in hovers and error messages lead to
+  a page for that name, which does not exist: the manual of 4.36.0 is the right one, and setting
+  `LEAN_MANUAL_ROOT=https://lean-lang.org/doc/reference/4.36.0/` in the environment makes the links lead there. And
+  `lake new`, run outside elan, writes `leanprover/lean4:v4.36.0-thus.N` as a new project's toolchain: change it
+  to this repository's name.
 
 ## Making a release
 
