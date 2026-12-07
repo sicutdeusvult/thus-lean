@@ -1,0 +1,103 @@
+#!/bin/sh
+# THUS Lean: the `thus` tool. It lives in the toolchain's bin directory, beside `lean`, and uses that `lean` and no other.
+set -eu
+
+self=$0
+while [ -L "$self" ]; do
+  dir=$(CDPATH= cd -- "$(dirname -- "$self")" && pwd -P)
+  self=$(readlink -- "$self")
+  case $self in /*) ;; *) self=$dir/$self ;; esac
+done
+root=$(CDPATH= cd -- "$(dirname -- "$self")/.." && pwd -P)
+lean=$root/bin/lean
+share=$root/share/thus
+
+usage() {
+  cat <<'USAGE'
+thus: the tool of THUS Lean
+
+  thus version                    which Lean this is, and what THUS added to it
+  thus identity                   the record that this Lean's proof checker is the official one
+  thus theorems                   THUS's own theorems, each with the axioms it rests on
+  thus audit [--list] <library>   what every theorem of a compiled library rests on
+  thus check <file.lean>          compile one file and audit what it made: a launch's certificate, a proof of your own
+  thus kernel <menu|check|version>
+                                  THUS's kernel program: is a launch stated well, and what goes on chain for it
+
+audit and check end with exit code 0 only when every proof is finished and rests on nothing but Lean's own three
+axioms: propext, Classical.choice and Quot.sound. Inside a Lake package, run them as: lake env thus ...
+USAGE
+}
+
+need() {
+  [ -e "$1" ] || { echo "thus: $1 is missing. This is not a whole THUS Lean." >&2; exit 2; }
+}
+
+case ${1:-help} in
+  audit)
+    shift
+    need "$share/audit.lean"
+    exec "$lean" --run "$share/audit.lean" "$@"
+    ;;
+  theorems)
+    need "$share/audit.lean"
+    exec "$lean" --run "$share/audit.lean" --list Thus
+    ;;
+  check)
+    shift
+    [ $# -ge 1 ] || { echo "usage: thus check <file.lean> [<file.lean> ...]" >&2; exit 2; }
+    need "$share/audit.lean"
+    work=$(mktemp -d "${TMPDIR:-/tmp}/thus-check.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 130' INT TERM
+    status=0
+    count=0
+    for file in "$@"; do
+      if [ ! -f "$file" ]; then
+        echo "thus check: no such file: $file" >&2
+        status=2
+        continue
+      fi
+      count=$((count + 1))
+      module=Checked$count
+      if ! "$lean" -o "$work/$module.olean" "$file"; then
+        echo "NOT ok: Lean did not accept $file"
+        [ "$status" -ge 1 ] || status=1
+        continue
+      fi
+      code=0
+      LEAN_PATH="$work${LEAN_PATH:+:$LEAN_PATH}" "$lean" --run "$share/audit.lean" --title="$file" "$module" || code=$?
+      [ "$status" -ge "$code" ] || status=$code
+    done
+    exit "$status"
+    ;;
+  kernel)
+    shift
+    need "$root/bin/thus-kernel"
+    exec "$root/bin/thus-kernel" "$@"
+    ;;
+  identity)
+    need "$share/IDENTITY.txt"
+    cat "$share/IDENTITY.txt"
+    if [ -f "$share/CHECKS.txt" ]; then
+      echo
+      cat "$share/CHECKS.txt"
+    fi
+    ;;
+  version | --version | -V)
+    line=$("$lean" --version)
+    number=$(printf '%s\n' "$line" | sed -n 's/^Lean (version \([^,]*\),.*/\1/p')
+    echo "THUS Lean ${number:-of an unknown version}"
+    echo "  $line"
+    echo "  Lean's own source, unchanged, with THUS's theorems built in: import Thus"
+    echo "  The record that the proof checker is the official one: thus identity"
+    ;;
+  help | --help | -h)
+    usage
+    ;;
+  *)
+    echo "thus: unknown command: $1" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

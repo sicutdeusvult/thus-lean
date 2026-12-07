@@ -1,0 +1,55 @@
+# THUS Lean: on every push, the two things that can be checked in minutes.
+#
+#   1. The source is still the official one: thus/script/identity.sh.
+#   2. THUS's additions build and pass their checks on the official Lean 4.36.0 release, which is the same source
+#      as the Lean this repository builds. The Lean of this repository itself is built by thus-lean.yml, on a tag.
+name: THUS additions
+
+on:
+  push:
+    branches:
+      - thus
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thus-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: The official source, and THUS's additions on it
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Is this the official Lean?
+        run: |
+          thus/script/identity.sh --out IDENTITY.txt
+          {
+            echo '### The source is the official one'
+            echo
+            echo '```'
+            cat IDENTITY.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Fetch the official Lean 4.36.0
+        run: |
+          curl -fsSL --retry 3 -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.36.0/lean-4.36.0-linux.tar.zst
+          tar --zstd -xf lean.tar.zst
+          lean-4.36.0-linux/bin/lean --version
+      - name: Add THUS's additions to it
+        run: thus/script/bundle.sh lean-4.36.0-linux
+      - name: Check the result
+        run: |
+          set -o pipefail
+          thus/tests/run.sh lean-4.36.0-linux 4.36.0 | tee checks.log
+          {
+            echo '### THUS on the official Lean 4.36.0'
+            echo
+            echo '```'
+            cat checks.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

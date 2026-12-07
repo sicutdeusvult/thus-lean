@@ -1,0 +1,2 @@
+Axiom.lean:3:6: error: strict mode: `trust_me` is stated as an axiom: it is taken for granted, not proven.
+Axiom.lean:5:8: error: strict mode: `from_trust` rests on the axiom `trust_me`, which nobody proved. A proof here may rest on Lean's own three axioms and on nothing else.

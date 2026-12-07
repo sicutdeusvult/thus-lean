@@ -1,0 +1,6 @@
+Through.lean:6:8: error: strict mode: `bad` is not proven: it rests on `Lemmas.unfinished`, which is not finished.
+Through.lean:8:8: error: strict mode: `worse` rests on the axiom `Lemmas.taken`, which nobody proved. A proof here may rest on Lean's own three axioms and on nothing else.
+Through.lean:10:8: error: strict mode: `quick_too` rests on `Lemmas.quick`, which the kernel did not check: compiled code gave the answer, as `native_decide` does.
+Through.lean:12:8: error: strict mode: `all_of_it` is not proven: it rests on `Lemmas.unfinished`, which is not finished.
+Through.lean:12:8: error: strict mode: `all_of_it` rests on the axiom `Lemmas.taken`, which nobody proved. A proof here may rest on Lean's own three axioms and on nothing else.
+Through.lean:12:8: error: strict mode: `all_of_it` rests on `Lemmas.quick`, which the kernel did not check: compiled code gave the answer, as `native_decide` does.

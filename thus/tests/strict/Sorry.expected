@@ -1,0 +1,4 @@
+Sorry.lean:5:8: error: strict mode: `hope` is not proven: it uses `sorry`.
+Sorry.lean:7:8: error: strict mode: `built_on_hope` is not proven: it rests on `hope`, which is not finished.
+Sorry.lean:9:4: error: strict mode: `answer` is not finished: it uses `sorry`.
+Sorry.lean:11:16: error: strict mode: `hidden` is not proven: it uses `sorry`.

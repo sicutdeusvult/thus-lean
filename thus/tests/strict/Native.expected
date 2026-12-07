@@ -1,0 +1,1 @@
+Native.lean:3:8: error: strict mode: `fast` was accepted because compiled code gave the answer, as `native_decide` does. The kernel did not check it.

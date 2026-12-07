@@ -1,0 +1,220 @@
+# THUS Lean: build Lean from its own, unchanged source under THUS's name, add THUS's libraries, check, release.
+#
+#   push the tag v4.36.0-thus.N   builds Lean 4.36.0-thus.N and releases it
+#   run it by hand                builds a trial, 4.36.0-thus.<number>, and releases nothing
+#
+# The build itself is Lean's own recipe, build-template.yml, called with what Lean's own CI gives it for a release on
+# Linux. This file adds what comes before and after: the comparison with the official source, and THUS's additions.
+name: THUS Lean
+
+on:
+  push:
+    tags:
+      - "v4.36.0-thus.*"
+  workflow_dispatch:
+    inputs:
+      number:
+        description: "N in the trial's name, 4.36.0-thus.N. A trial is built and checked, never released."
+        required: true
+        default: "0"
+      lean_tests:
+        description: "Also run Lean's own test suite on the build. It adds a long while."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: thus-lean-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # Before anything is built: is the source the official one?
+  identity:
+    name: Is this the official Lean?
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.name.outputs.tag }}
+      desc: ${{ steps.name.outputs.desc }}
+      release: ${{ steps.name.outputs.release }}
+      config: ${{ steps.name.outputs.config }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+      - name: Name this build
+        id: name
+        env:
+          NUMBER: ${{ inputs.number }}
+          LEAN_TESTS: ${{ inputs.lean_tests }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            tag=${GITHUB_REF#refs/tags/}
+            release=true
+          else
+            tag=v4.36.0-thus.${NUMBER:-0}
+            release=false
+          fi
+          if [[ ! "$tag" =~ ^v4\.36\.0-thus\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::a build is named v4.36.0-thus.N with N a number, and this one would be $tag"
+            exit 1
+          fi
+          tests=false
+          if [[ "$LEAN_TESTS" == true ]]; then tests=true; fi
+          # What Lean's own CI configures for "Linux release" when a release is built outside leanprover/lean4:
+          # a GitHub runner, the release recipe with the old glibc, stage 2, no cache of other builds.
+          config=$(jq -c -n --argjson test "$tests" '[{
+            "name": "Linux release",
+            "os": "ubuntu-latest",
+            "release": true,
+            "upload": true,
+            "test": $test,
+            "shell": "nix develop .#oldGlibc -c bash -euxo pipefail {0}",
+            "llvm-url": "https://github.com/leanprover/lean-llvm/releases/download/23.1.1/lean-llvm-x86_64-linux-gnu.tar.zst",
+            "prepare-llvm": "../script/prepare-llvm-linux.sh lean-llvm*",
+            "binary-check": "ldd -v",
+            "CMAKE_OPTIONS": "-DLEAN_EXTRA_CXX_FLAGS=-Werror",
+            "lake-cache": false,
+            "target-stage": 2
+          }]')
+          {
+            echo "tag=$tag"
+            echo "desc=${tag#v4.36.0-}"
+            echo "release=$release"
+            echo "config=$config"
+          } >> "$GITHUB_OUTPUT"
+      - name: Compare with the official release
+        run: |
+          thus/script/identity.sh --out IDENTITY.txt
+          {
+            echo '### The source is the official one'
+            echo
+            echo '```'
+            cat IDENTITY.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: identity
+          path: IDENTITY.txt
+
+  # Lean's own release build, from Lean's own recipe. The name goes in the way an official release candidate's does.
+  build:
+    needs: identity
+    uses: ./.github/workflows/build-template.yml
+    with:
+      config: ${{ needs.identity.outputs.config }}
+      nightly: ""
+      LEAN_SPECIAL_VERSION_DESC: ${{ needs.identity.outputs.desc }}
+      RELEASE_TAG: ${{ needs.identity.outputs.tag }}
+
+  # THUS's additions, built by the Lean that was just built, and everything a release has to pass.
+  bundle:
+    name: Add THUS, and check
+    needs: [identity, build]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.identity.outputs.tag }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: thus
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-Linux release
+          path: built
+      - uses: actions/download-artifact@v8
+        with:
+          name: identity
+          path: identity
+      - name: Unpack the build
+        run: |
+          want=${TAG#v}
+          dir=lean-$want-linux
+          [ -f "built/$dir.tar.zst" ] || { echo "::error::the build did not make $dir.tar.zst"; ls -la built; exit 1; }
+          tar --zstd -xf "built/$dir.tar.zst"
+          [ -x "$dir/bin/lean" ] || { echo "::error::$dir.tar.zst does not unpack to $dir"; exit 1; }
+          echo "DIR=$dir" >> "$GITHUB_ENV"
+          echo "WANT=$want" >> "$GITHUB_ENV"
+      - name: Add the theorems, strict mode, the audit and the thus tool
+        run: thus/script/bundle.sh "$DIR" identity/IDENTITY.txt
+      - name: Check the result
+        run: |
+          set -o pipefail
+          thus/tests/run.sh "$DIR" "$WANT" | tee checks.log
+          {
+            echo "THUS Lean: what the release build checked on this very Lean"
+            echo
+            echo "On $(date -u +%Y-%m-%dT%H:%M:%SZ), by thus/tests/run.sh, in $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            echo
+            grep -E '^(ok|note|all) ' checks.log
+          } > "$DIR/share/thus/CHECKS.txt"
+      - name: Pack
+        run: |
+          mkdir release
+          tar -cf - "$DIR" | zstd -T0 -19 --no-progress -o "release/$DIR.tar.zst"
+          cp identity/IDENTITY.txt release/IDENTITY.txt
+          cp "$DIR/share/thus/CHECKS.txt" release/CHECKS.txt
+          (cd release && sha256sum "$DIR.tar.zst" > SHA256SUMS.txt)
+          ls -la release
+          {
+            echo "### Lean $WANT, checked"
+            echo
+            echo '```'
+            cat release/CHECKS.txt
+            echo
+            cat release/SHA256SUMS.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: thus-lean
+          path: release/*
+
+  release:
+    name: Release
+    if: needs.identity.outputs.release == 'true'
+    needs: [identity, bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      TAG: ${{ needs.identity.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: thus-lean
+          path: release
+      - name: Release
+        run: |
+          want=${TAG#v}
+          {
+            echo "Lean 4.36.0, built from its own unchanged source under the name $want, with THUS's theorems, strict mode, the audit and the \`thus\` tool added. Linux, x86-64."
+            echo
+            echo '```'
+            echo "elan toolchain install $GITHUB_REPOSITORY:$TAG"
+            echo "elan run $GITHUB_REPOSITORY:$TAG thus version"
+            echo '```'
+            echo
+            echo "In a project, put \`$GITHUB_REPOSITORY:$TAG\` in its \`lean-toolchain\` file."
+            echo
+            echo '### The source is the official one'
+            echo
+            echo '```'
+            cat release/IDENTITY.txt
+            echo '```'
+            echo
+            echo '### What was checked on this build'
+            echo
+            echo '```'
+            cat release/CHECKS.txt
+            echo '```'
+          } > notes.md
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "THUS Lean $want" --notes-file notes.md
+          else
+            gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "THUS Lean $want" --notes-file notes.md
+          fi

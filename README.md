@@ -1,25 +1,125 @@
-This is the repository for **Lean 4**.
+# THUS Lean
 
-# About
+Lean 4.36.0 with THUS's theorems built in. The proof checker is the official one, and every build shows it.
 
-- [Quickstart](https://lean-lang.org/install/)
-- [Homepage](https://lean-lang.org)
-- [Theorem Proving Tutorial](https://lean-lang.org/theorem_proving_in_lean4/)
-- [Functional Programming in Lean](https://lean-lang.org/functional_programming_in_lean/)
-- [Documentation Overview](https://lean-lang.org/learn/)
-- [Language Reference](https://lean-lang.org/doc/reference/latest/)
-- [Release notes](RELEASES.md) starting at v4.0.0-m3
-- [Examples](https://lean-lang.org/examples/)
-- [External Contribution Guidelines](CONTRIBUTING.md)
+[THUS](https://solanathus.fun) is a launchpad on Solana where every rule of a coin is a theorem, proven in Lean before
+anything launches. This repository is the Lean it is proven in: a fork of [Lean 4](https://github.com/leanprover/lean4) at
+its release `v4.36.0` in which not one file of Lean's own source is changed. Everything THUS adds sits in one folder,
+[`thus/`](thus), and is put into the finished Lean after it is built:
 
-# Installation
+| What | What it gives you |
+| --- | --- |
+| `import Thus` | THUS's theorems in any file, with no project to set up: the 110 THUS lists by name and two helper lemmas, 112 in all |
+| `import ThusLean.Strict` | Strict mode. The file does not compile while a proof in it is unfinished |
+| `thus audit <library>` | What every theorem of a compiled library rests on, and a plain yes or no |
+| `thus check <file.lean>` | The same for one file: a launch's certificate, or a proof of your own |
+| `thus identity` | The record that this Lean was built from the official source, and what was checked on it |
 
-See [Install Lean](https://lean-lang.org/install/).
+Lean's own README is [README.lean4.md](README.lean4.md).
 
-# Contributing
+## Install
 
-Please read our [Contribution Guidelines](CONTRIBUTING.md) first.
+A release is named `v4.36.0-thus.N` and is on the [releases page](../../releases). With
+[elan](https://lean-lang.org/install/manual), Lean's own installer:
 
-# Building from Source
+```
+elan toolchain install sicutdeusvult/thus-lean:v4.36.0-thus.1
+elan run sicutdeusvult/thus-lean:v4.36.0-thus.1 thus version
+```
 
-See [Building Lean](doc/make/index.md).
+In a project, put that name in the `lean-toolchain` file and Lake and your editor use it. Releases are built for
+Linux on x86-64, which is also what WSL on Windows runs. There is no macOS or native Windows build yet.
+
+## What you can do with it
+
+A launch on THUS comes with a certificate: one Lean file that states the coin and proves every promise for it. With
+THUS Lean anyone can check one, with one command and nothing else installed:
+
+```
+$ thus check Certificate.lean
+'proven' depends on axioms: [propext, Classical.choice, Quot.sound]
+'proven_onchain' depends on axioms: [propext, Classical.choice, Quot.sound]
+THUS Lean audit of Certificate.lean, by Lean 4.36.0-thus.1
+  1 module, 5 declarations with the ones Lean writes itself
+  4 theorems
+    resting on no axiom at all: 1
+    resting on propext: 3, on Quot.sound: 3, on Classical.choice: 3
+  not proven (sorry): 0
+  resting on an axiom that is not one of Lean's three: 0
+  accepted because compiled code gave the answer: 0
+ok: every proof is finished and rests on nothing but Lean's own three axioms
+```
+
+The first two lines are Lean's own answer, asked for by the certificate. The rest is the audit.
+
+Strict mode is for your own proofs. Lean alone accepts a file with `sorry` in it and prints a warning. A file that
+imports `ThusLean.Strict` is refused:
+
+```lean
+import ThusLean.Strict
+
+theorem hope : 2 + 2 = 5 := sorry
+theorem built_on_hope : 2 + 2 = 5 := hope
+axiom trust_me : 2 + 2 = 5
+theorem fast : 2 ^ 10 = 1024 := by native_decide
+```
+
+```
+error: strict mode: `hope` is not proven: it uses `sorry`.
+error: strict mode: `built_on_hope` is not proven: it rests on `hope`, which is not finished.
+error: strict mode: `trust_me` is stated as an axiom: it is taken for granted, not proven.
+error: strict mode: `fast` was accepted because compiled code gave the answer, as `native_decide` does. The kernel did not check it.
+```
+
+A proof may rest on Lean's own three axioms, `propext`, `Classical.choice` and `Quot.sound`, and on nothing else.
+`set_option thus.strict false` at the top of a file turns strict mode off for that file, in plain sight. The audit
+does not look at that switch: it reads what was compiled.
+
+`thus theorems` lists THUS's own theorems, each with the axioms it rests on. `thus audit --json` gives the same for
+a program to read. Inside a Lake package, run the tool as `lake env thus ...` so that it finds your libraries.
+
+## The same proof checker, and how every build shows it
+
+A proof is only worth the program that checked it. Lean's checker, its kernel, is 35 files in `src/kernel`: C++ sources,
+their headers and their build list. THUS Lean does not touch them, or any other file of Lean. That is not a promise, it is the first step of every build:
+[`thus/script/identity.sh`](thus/script/identity.sh)
+
+1. fetches the tag `v4.36.0` from Lean's own repository and requires it to be the commit
+   `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9`,
+2. compares this repository with it, file by file, and
+3. stops the build if any file differs that is not THUS's own: under `thus/` or `.github/`, or one of the two READMEs.
+
+Then Lean is built by Lean's own release recipe, [`build-template.yml`](.github/workflows/build-template.yml), unchanged. The
+name `4.36.0-thus.N` goes in through the option Lean's own release candidates use for theirs. The record of the
+comparison goes into the release, and into the Lean itself: `thus identity` prints it.
+
+After the build, the finished Lean has to pass [`thus/tests/run.sh`](thus/tests/run.sh) before it is released:
+
+- `import Thus` works in a file on its own, and Lean's own `#print axioms` says `thus` and `thus_onchain` rest on its three axioms.
+- `thus audit Thus` finds 112 theorems, the number the sources state, none unfinished, none on any other axiom.
+- Strict mode accepts finished work and refuses `sorry`, an axiom, `native_decide`, and a theorem that rests on an unfinished lemma of another file.
+- `thus check` accepts the certificate THUS's kernel program writes for a launch, and refuses an unfinished file.
+- `leanchecker`, Lean's own tool for it, replays the compiled theorems through the kernel again.
+- [nanoda](https://github.com/ammkrn/nanoda_lib), a proof checker written in Rust apart from Lean and shipped with it, accepts the theorems and
+  everything they rest on with Lean's three axioms permitted and no other, and refuses a library with a `sorry` in it.
+
+What was checked, on which build, is in the release as `CHECKS.txt` and in the Lean: `thus identity` prints that too.
+
+## What this does not say
+
+- The record says the source is the official source. It does not say the program is the official program bit for bit:
+  it is built from that source on GitHub's machines, in a run anyone can read, and nobody has compared the two programs.
+- A theorem proves what it states. THUS's theorems are about THUS's own rules and numbers. The programs on Solana that a
+  coin then lives in are Meteora's, and they are tested against, not proven. THUS's own documents say where that line is.
+- Like every proof in Lean, these rest on Lean's kernel being right and on its three axioms.
+- The theorems are built in for checking and for scripts. A program that is compiled to a binary and imports `Thus`
+  still needs the library as a package of its own, as THUS's own kernel program has it.
+
+## Making a release
+
+Push a tag named `v4.36.0-thus.N`. [`thus-lean.yml`](.github/workflows/thus-lean.yml) compares the source, builds Lean,
+adds THUS, runs the checks and publishes the release with both records. A build takes a few hours on GitHub's
+machines. Every push to the `thus` branch runs the short version in minutes, [`thus-check.yml`](.github/workflows/thus-check.yml):
+the comparison, and THUS's additions on the official Lean 4.36.0 release.
+
+Lean is released under the Apache 2.0 license, in [LICENSE](LICENSE); what is in `thus/` is under the same license.

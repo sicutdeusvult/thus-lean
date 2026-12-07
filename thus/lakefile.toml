@@ -1,0 +1,13 @@
+name = "thus-lean"
+defaultTargets = ["Thus", "ThusLean", "thus-kernel"]
+
+[[lean_lib]]
+name = "Thus"
+
+[[lean_lib]]
+name = "ThusLean"
+globs = ["ThusLean", "ThusLean.+"]
+
+[[lean_exe]]
+name = "thus-kernel"
+root = "Main"
