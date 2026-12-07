@@ -124,8 +124,9 @@ What was checked, on which build, is in the release as `CHECKS.txt` and in the L
 
 ## Making a release
 
-Push a tag named `v4.36.0-thus.N`. [`thus-lean.yml`](.github/workflows/thus-lean.yml) compares the source, builds Lean,
-adds THUS, runs the checks and publishes the release with both records. A build takes a few hours on GitHub's
+Make a tag named `v4.36.0-thus.N` on the `thus` branch: push it, or publish a release with a new tag of that name on
+GitHub's Releases page. [`thus-lean.yml`](.github/workflows/thus-lean.yml) compares the source, builds Lean, adds THUS,
+runs the checks and puts the Lean and both records into the release. A build takes a few hours on GitHub's
 machines. Every push to the `thus` branch runs the short version in minutes, [`thus-check.yml`](.github/workflows/thus-check.yml):
 the comparison, and THUS's additions on the official Lean 4.36.0 release.
 

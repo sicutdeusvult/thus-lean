@@ -1,7 +1,8 @@
 # THUS Lean: build Lean from its own, unchanged source under THUS's name, add THUS's libraries, check, release.
 #
-#   push the tag v4.36.0-thus.N   builds Lean 4.36.0-thus.N and releases it
-#   run it by hand                builds a trial, 4.36.0-thus.<number>, and releases nothing
+#   the tag v4.36.0-thus.N   builds Lean 4.36.0-thus.N and releases it. The tag is pushed, or made on GitHub's Releases page by
+#                            publishing a release with a new tag of that name on the thus branch: the build then fills that release in
+#   run it by hand           builds a trial, 4.36.0-thus.<number>, and releases nothing
 #
 # The build itself is Lean's own recipe, build-template.yml, called with what Lean's own CI gives it for a release on
 # Linux. This file adds what comes before and after: the comparison with the official source, and THUS's additions.
@@ -212,9 +213,11 @@ jobs:
             cat release/CHECKS.txt
             echo '```'
           } > notes.md
+          # A release that exists already was made on GitHub's Releases page, which is one way to make the tag: it is filled in
+          # here, and is a pre-release no longer once the Lean and its two records are in it.
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release upload "$TAG" release/* --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "THUS Lean $want" --notes-file notes.md
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "THUS Lean $want" --notes-file notes.md --draft=false --prerelease=false
           else
             gh release create "$TAG" release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "THUS Lean $want" --notes-file notes.md
           fi
