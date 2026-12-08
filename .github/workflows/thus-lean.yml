@@ -230,6 +230,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      attestations: read
     env:
       TAG: ${{ needs.identity.outputs.tag }}
       GH_TOKEN: ${{ github.token }}
@@ -242,6 +243,23 @@ jobs:
         with:
           name: signed
           path: release
+      - name: Verify signed artifacts before publication
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF" = "refs/tags/$TAG"
+          want=${TAG#v}
+          archive="lean-$want-linux.tar.zst"
+          test -s release/ATTESTATION.sigstore.json
+          test -s "release/$archive"
+          (cd release && sha256sum "$archive" | diff -u SHA256SUMS.txt -)
+          for file in "$archive" IDENTITY.txt CHECKS.txt; do
+            gh attestation verify "release/$file" --bundle release/ATTESTATION.sigstore.json \
+              --repo "$GITHUB_REPOSITORY" \
+              --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/thus-lean.yml" \
+              --source-ref "refs/tags/$TAG" --source-digest "$GITHUB_SHA" \
+              --deny-self-hosted-runners
+          done
+          echo "Verified all signed artifacts and the archive checksum before publication." >> "$GITHUB_STEP_SUMMARY"
       - name: Release
         run: |
           want=${TAG#v}
