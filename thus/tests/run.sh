@@ -152,6 +152,36 @@ run thus check no-such-file.lean
 ends 2 "thus check of a file that is not there"
 ok "thus check accepts the certificate the kernel program writes for a launch, and refuses an unfinished file"
 
+# --- native CLI extensions (mock dispatch and real bundled Lean)
+run bash "$tests/cli-extensions.sh"
+ends 0 "CLI extension shell regressions"
+says "8 shell regression scenarios passed" "mock CLI scenarios"
+ok "native CLI shell regression scenarios (mock Lean and gh)"
+run thus doctor
+ends 0 "thus doctor on the bundled toolchain"
+says "installed library source hashes match" "doctor checks sources"
+says "ok: every proof is finished" "doctor audits the library"
+ok "thus doctor checks source hashes, kernel version and native audit"
+expected=$(sha256sum < Certificate.lean | cut -d ' ' -f1)
+run thus digest Certificate.lean
+ends 0 "thus digest"
+[ "$out" = "$expected" ] || die "thus digest differs from sha256sum"
+run thus verify Certificate.lean "$expected"
+ends 0 "thus verify of genuine certificate"
+says "certificate SHA-256 matches" "certificate digest"
+says "4 theorems" "native certificate audit"
+run thus verify Certificate.lean "$(printf '%064d' 0)"
+ends 1 "thus verify rejects mismatched digest"
+unfinished=$(sha256sum < strict/Unfinished.lean | cut -d ' ' -f1)
+run thus verify strict/Unfinished.lean "$unfinished"
+ends 1 "thus verify rejects unfinished proof even with matching digest"
+ok "thus digest and verify check exact bytes and native proofs"
+run thus explain Thus.thus
+ends 0 "thus explain built-in theorem"
+says "Thus.thus" "theorem name"
+says "depends on axioms" "theorem axiom dependencies"
+ok "thus explain prints a real theorem and its axioms"
+
 # --- a library of one's own, from the folder of its package
 
 mkdir -p "$work/mine/Mine"

@@ -18,6 +18,11 @@ thus: the tool of THUS Lean
 
   thus version                    which Lean this is, and what THUS added to it
   thus identity                   the record that this Lean's proof checker is the official one
+  thus doctor                     check the installed toolchain, source hashes and audited library
+  thus digest <file>               print a file's SHA-256 digest
+  thus verify <file.lean> <sha256>  check exact certificate bytes, then compile and audit in isolation
+  thus explain <qualified-name>    print a declaration's type and axiom dependencies
+  thus attest <archive> [bundle]   verify GitHub release provenance for this toolchain version
   thus theorems                   THUS's own theorems, each with the axioms it rests on
   thus audit [--list] <library>   what every theorem of a compiled library rests on
   thus check <file.lean>          compile one file and audit what it made: a launch's certificate, a proof of your own
@@ -45,7 +50,104 @@ need() {
   [ -e "$1" ] || { echo "thus: $1 is missing. This is not a whole THUS Lean." >&2; exit 2; }
 }
 
+bad() { printf 'thus: %s\n' "$*" >&2; exit 2; }
+version_number() {
+  "$lean" --version | sed -n 's/^Lean (version \([^,]*\),.*/\1/p'
+}
+require_tool() { command -v "$1" >/dev/null 2>&1 || bad "required command not found: $1"; }
+digest() {
+  require_tool sha256sum
+  sum=$(sha256sum < "$1") || return 1
+  printf '%s\n' "${sum%% *}"
+}
+# Run built-in certificate checks in an empty directory without a caller-controlled search path.
+# This is not a security sandbox: Lean elaboration can execute code. Only check trusted source.
+isolated() {
+  unset LEAN_PATH LEAN_SRC_PATH LEAN_SYSROOT LEAN_AR LEAN_CC LAKE LAKE_HOME ELAN_TOOLCHAIN
+}
+absolute_file() {
+  [ -f "$1" ] || bad "file not found: $1"
+  case $1 in /*) printf '%s\n' "$1" ;; *) printf '%s/%s\n' "$PWD" "$1" ;; esac
+}
+
 case ${1:-help} in
+  doctor)
+    [ "$#" -eq 1 ] || bad 'usage: thus doctor'
+    need "$share/audit.lean"
+    need "$share/Thus.sha256"
+    need "$root/bin/thus-kernel"
+    require_tool sha256sum
+    isolated
+    number=$(version_number)
+    [ -n "$number" ] || bad 'could not read Lean version'
+    printf 'Lean version: %s\n' "$number"
+    kernel=$("$root/bin/thus-kernel" version) || exit 1
+    printf '%s\n' "$kernel"
+    printf '%s\n' "$kernel" | grep -F "\"lean\":\"$number\"" >/dev/null || { echo 'NOT ok: kernel and Lean versions differ' >&2; exit 1; }
+    # Main.lean is built into thus-kernel; it is not installed with library source files.
+    (cd "$root/src/lean" && grep -v ' Main.lean$' "$share/Thus.sha256" | sha256sum --quiet -c -) || { echo 'NOT ok: library source hashes differ' >&2; exit 1; }
+    echo 'ok: installed library source hashes match the shipped record'
+    work=$(mktemp -d "${TMPDIR:-/tmp}/thus-doctor.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 130' INT TERM
+    (cd "$work" && "$root/bin/thus" audit Thus) || exit 1
+    if [ -f "$share/IDENTITY.txt" ] && [ -f "$share/CHECKS.txt" ]; then
+      echo 'Release records present; use thus attest on the original archive to verify provenance.'
+    else
+      echo 'Release records incomplete; provenance not established.'
+    fi
+    ;;
+  digest)
+    [ "$#" -eq 2 ] || bad 'usage: thus digest <file>'
+    file=$(absolute_file "$2") || exit 2
+    digest "$file"
+    ;;
+  verify)
+    [ "$#" -eq 3 ] || bad 'usage: thus verify <file.lean> <sha256>'
+    file=$(absolute_file "$2") || exit 2
+    case $file in *.lean) ;; *) bad 'expected a .lean certificate' ;; esac
+    case $3 in *[!0-9a-fA-F]*) bad 'expected a 64-digit SHA-256 digest' ;; esac
+    [ "${#3}" -eq 64 ] || bad 'expected a 64-digit SHA-256 digest'
+    expected=$(printf '%s' "$3" | tr 'A-F' 'a-f')
+    work=$(mktemp -d "${TMPDIR:-/tmp}/thus-verify.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 130' INT TERM
+    cp -- "$file" "$work/Certificate.lean"
+    actual=$(digest "$work/Certificate.lean") || exit 2
+    [ "$actual" = "$expected" ] || { printf 'NOT ok: certificate SHA-256 differs\nExpected: %s\nActual:   %s\n' "$expected" "$actual" >&2; exit 1; }
+    printf 'ok: certificate SHA-256 matches %s\n' "$actual"
+    isolated
+    # Digest and proof checks concern the same copied bytes, not two reads of a changing source.
+    (cd "$work" && "$root/bin/thus" check Certificate.lean)
+    ;;
+  explain)
+    [ "$#" -eq 2 ] || bad 'usage: thus explain <qualified-name>'
+    case $2 in *[!A-Za-z0-9_.]*) bad 'expected a qualified Lean declaration name' ;; esac
+    printf '%s\n' "$2" | grep -Eq '^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*$' || bad 'expected a qualified Lean declaration name'
+    # Deliberately only the built-in Thus library, no user-controlled Lean source fragments.
+    isolated
+    work=$(mktemp -d "${TMPDIR:-/tmp}/thus-explain.XXXXXX")
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 130' INT TERM
+    printf 'import Thus\n#check @%s\n#print axioms %s\n' "$2" "$2" > "$work/Explain.lean"
+    (cd "$work" && "$lean" Explain.lean)
+    ;;
+  attest)
+    [ "$#" -eq 2 ] || [ "$#" -eq 3 ] || bad 'usage: thus attest <archive> [bundle]'
+    require_tool gh
+    archive=$(absolute_file "$2") || exit 2
+    number=$(version_number)
+    case $number in *[!A-Za-z0-9.-]*) bad 'not a versioned THUS Lean release' ;; esac
+    printf '%s\n' "$number" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+-thus\.[0-9]+$' || bad 'not a versioned THUS Lean release'
+    if [ "$#" -eq 3 ]; then
+      bundle=$(absolute_file "$3") || exit 2
+      set -- --bundle "$bundle"
+    else
+      set --
+    fi
+    # gh checks the archive's digest, signature and signer identity; this does not prove program correctness.
+    exec gh attestation verify "$archive" --repo sicutdeusvult/thus-lean --signer-workflow sicutdeusvult/thus-lean/.github/workflows/thus-lean.yml --source-ref "refs/tags/v$number" --deny-self-hosted-runners "$@"
+    ;;
   audit)
     shift
     need "$share/audit.lean"
