@@ -20,9 +20,9 @@ on:
         required: true
         default: "0"
       lean_tests:
-        description: "Also run Lean's own test suite on the build. It adds a long while."
+        description: "Run Lean's full test suite on this trial (mandatory for release tags)."
         type: boolean
-        default: false
+        default: true
 
 permissions:
   contents: read
@@ -62,7 +62,12 @@ jobs:
             exit 1
           fi
           tests=false
-          if [[ "$LEAN_TESTS" == true ]]; then tests=true; fi
+          # Release tags must pass the full upstream suite as well as THUS's own audit.
+          if [[ "$release" == true || "$LEAN_TESTS" == true ]]; then tests=true; fi
+          # The upstream manual documents Lean 4.36.0, not our branded distribution.
+          # Lean.DocString.Links supports LEAN_MANUAL_ROOT as an environment override.
+          # Set it inside the Nix shell for the compiler and test processes, preserving
+          # the upstream build recipe, all tests and their expected outputs unchanged.
           # What Lean's own CI configures for "Linux release" when a release is built outside leanprover/lean4:
           # a GitHub runner, the release recipe with the old glibc, stage 2, no cache of other builds.
           config=$(jq -c -n --argjson test "$tests" '[{
@@ -71,7 +76,7 @@ jobs:
             "release": true,
             "upload": true,
             "test": $test,
-            "shell": "nix develop .#oldGlibc -c bash -euxo pipefail {0}",
+            "shell": "nix develop .#oldGlibc -c env LEAN_MANUAL_ROOT=https://lean-lang.org/doc/reference/4.36.0/ bash -euxo pipefail {0}",
             "llvm-url": "https://github.com/leanprover/lean-llvm/releases/download/23.1.1/lean-llvm-x86_64-linux-gnu.tar.zst",
             "prepare-llvm": "../script/prepare-llvm-linux.sh lean-llvm*",
             "binary-check": "ldd -v",
