@@ -46,3 +46,13 @@ Three things make a declaration fail: `sorry`, an axiom that is not `propext`, `
 an axiom Lean wrote because compiled code gave the answer, as `native_decide` does. Every declaration is looked at, the
 ones Lean writes itself too. What Lean wrote is only told apart to count the theorems a person wrote, and to name a
 problem by the name that person knows.
+
+## Native CLI extensions (development)
+
+- `thus doctor` checks source hashes, kernel version agreement and the installed library audit. Local records are not authenticated provenance.
+- `thus digest <file>` prints SHA-256 of exact file bytes.
+- `thus verify <certificate.lean> <sha256>` checks the digest and compiles and audits the copied certificate. Only use trusted Lean source: elaboration can execute code, and a clean directory is not a security sandbox. A digest is not evidence that the expected digest is authentic or that a certificate matches deployed code.
+- `thus explain Thus.thus_onchain` prints a built-in declaration's type and axiom dependencies.
+- `thus attest <archive> [bundle]` uses GitHub CLI to check the release provenance for the installed THUS version, pinned to this repository, workflow, tag and GitHub-hosted runners. For initial installation, verify the original archive using the release notes before running its executables.
+
+The existing check script runs mock CLI regressions and real bundled Lean tests for doctor, digest, verify and explain. Verification of a real signed release archive remains a separate release acceptance check. No upstream Lean source or theorem source is modified by these CLI extensions.
