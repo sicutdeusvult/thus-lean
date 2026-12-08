@@ -1,0 +1,54 @@
+name: Prepare the official THUS .3 release
+# One-time, explicitly requested release. Keep this workflow off the stable branch.
+on:
+  push:
+    branches:
+      - release/prepare-thus.3
+    paths:
+      - .github/workflows/prepare-thus3.yml
+
+permissions: {}
+concurrency:
+  group: prepare-thus-3
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: github.repository == 'sicutdeusvult/thus-lean' && github.ref == 'refs/heads/release/prepare-thus.3'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: v4.36.0-thus.3
+      TRIAL: '48143303937'
+      TESTED: 3d8a5d2110767bba143964d5e08c987b381e1f04
+      TARGET: 1b0551075007bd5ee7bbc2844e9f955ab95973b8
+    steps:
+      - name: Confirm trial and exact release target
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$TRIAL" |
+            jq -e --arg sha "$TESTED" '.conclusion == "success" and .event == "workflow_dispatch" and .head_branch == "thus" and .head_sha == $sha'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/thus" --jq .object.sha)" = "$TARGET"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$TESTED...$TARGET" |
+            jq -e '.ahead_by == 1 and .behind_by == 0 and ([.files[].filename] == [".github/workflows/thus-lean.yml"])'
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "::error::Release tag already exists; refusing to replace it."
+            exit 1
+          fi
+      - name: Tag verified source with release verification gate
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+            -f "ref=refs/tags/$TAG" -f "sha=$TARGET"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" = "$TARGET"
+      - name: Dispatch the existing tagged release workflow
+        run: |
+          set -euo pipefail
+          # Push events caused by GITHUB_TOKEN do not trigger another run.
+          # workflow_dispatch is the documented exception; run at the tag, not the helper branch.
+          gh workflow run thus-lean.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG" \
+            -f number=3 -f lean_tests=true
+          echo "Requested full tagged build of $TAG at $TARGET. Publication requires all tests and cryptographic verification." >> "$GITHUB_STEP_SUMMARY"
