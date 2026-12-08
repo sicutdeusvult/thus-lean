@@ -4,7 +4,7 @@ Everything THUS adds to Lean. Nothing outside this folder is Lean's and changed:
 
 | Path | What it is |
 | --- | --- |
-| `Thus.lean`, `Thus/` | THUS's theorems, byte for byte the ones THUS 0.2.4 ships: `Thus.sha256` has their hashes |
+| `Thus.lean`, `Thus/` | THUS's theorems. `Thus.sha256` has their hashes, and a THUS site that names a release of this Lean ships the same files, byte for byte |
 | `Main.lean` | THUS's kernel program, `thus-kernel`: is a launch stated well, and what goes on chain for it |
 | `ThusLean/Rests.lean` | Which axioms a declaration rests on, and what is wrong when they are not Lean's own three |
 | `ThusLean/Strict.lean` | Strict mode: a file that imports it refuses unfinished proofs |

@@ -9,7 +9,7 @@ its release `v4.36.0` in which not one file of Lean's own source is changed. Eve
 
 | What | What it gives you |
 | --- | --- |
-| `import Thus` | THUS's theorems in any file, with no project to set up: the 110 THUS lists by name and two helper lemmas, 112 in all |
+| `import Thus` | THUS's theorems in any file, with no project to set up: the 113 THUS lists by name and two helper lemmas, 115 in all |
 | `import ThusLean.Strict` | Strict mode. The file does not compile while a proof in it is unfinished |
 | `thus audit <library>` | What every theorem of a compiled library rests on, and a plain yes or no |
 | `thus check <file.lean>` | The same for one file: a launch's certificate, or a proof of your own |
@@ -23,8 +23,8 @@ A release is named `v4.36.0-thus.N` and is on the [releases page](../../releases
 [elan](https://lean-lang.org/install/manual), Lean's own installer:
 
 ```
-elan toolchain install sicutdeusvult/thus-lean:v4.36.0-thus.1
-elan run sicutdeusvult/thus-lean:v4.36.0-thus.1 thus version
+elan toolchain install sicutdeusvult/thus-lean:v4.36.0-thus.2
+elan run sicutdeusvult/thus-lean:v4.36.0-thus.2 thus version
 ```
 
 In a project, put that name in the `lean-toolchain` file and Lake and your editor use it. Releases are built for
@@ -39,7 +39,7 @@ THUS Lean anyone can check one, with one command and nothing else installed:
 $ thus check Certificate.lean
 'proven' depends on axioms: [propext, Classical.choice, Quot.sound]
 'proven_onchain' depends on axioms: [propext, Classical.choice, Quot.sound]
-THUS Lean audit of Certificate.lean, by Lean 4.36.0-thus.1
+THUS Lean audit of Certificate.lean, by Lean 4.36.0-thus.2
   1 module, 5 declarations with the ones Lean writes itself
   4 theorems
     resting on no axiom at all: 1
@@ -97,7 +97,7 @@ comparison goes into the release, and into the Lean itself: `thus identity` prin
 After the build, the finished Lean has to pass [`thus/tests/run.sh`](thus/tests/run.sh) before it is released:
 
 - `import Thus` works in a file on its own, and Lean's own `#print axioms` says `thus` and `thus_onchain` rest on its three axioms.
-- `thus audit Thus` finds 112 theorems, the number the sources state, none unfinished, none on any other axiom.
+- `thus audit Thus` finds 115 theorems, the number the sources state, none unfinished, none on any other axiom.
 - Strict mode accepts finished work and refuses `sorry`, an axiom, `native_decide`, and a theorem that rests on an unfinished lemma of another file.
 - `thus check` accepts the certificate THUS's kernel program writes for a launch, and refuses an unfinished file.
 - `leanchecker`, Lean's own tool for it, replays the compiled theorems through the kernel again.
@@ -123,8 +123,21 @@ gh attestation verify lean-4.36.0-thus.2-linux.tar.zst --repo sicutdeusvult/thus
 
 It answers only when the file you hold is the file that was built. The statement is in the release too, as
 `ATTESTATION.sigstore.json`: with `--bundle ATTESTATION.sigstore.json` the check uses that copy. `v4.36.0-thus.1` was
-released before this and has no such record: its files are the same Lean and the same theorems, named by the SHA-256
-in its `SHA256SUMS.txt`.
+released before this and has no such record: its files are named by the SHA-256 in its `SHA256SUMS.txt`.
+
+## What `v4.36.0-thus.2` corrects
+
+`v4.36.0-thus.1` said that at graduation the pool gets the raise, less the platform's stated part. THUS's own tests
+against Meteora's program found that this is not all of it: of the pool's part the program keeps 20 of every 10,000 for
+itself, rounded down, and the pool locks the rest.
+
+[`Thus/Graduation.lean`](thus/Thus/Graduation.lean) now states both numbers, `meteoraPart` and `locked`, with three
+theorems about them, and the promise `raise_fee_is_capped` in [`Thus/Launch.lean`](thus/Thus/Launch.lean) says what the
+pool really locks. That makes 115 theorems. The 112 of `thus.1` are stated as they were, and a certificate written for
+`thus.1` checks with `thus.2` as it is.
+
+The 0.2% is Meteora's number and not THUS's. The theorems say what follows from it. That the program on chain keeps
+exactly that much is tested, not proven.
 
 ## What this does not say
 
