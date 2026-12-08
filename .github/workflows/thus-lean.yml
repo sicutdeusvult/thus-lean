@@ -1,7 +1,8 @@
 # THUS Lean: build Lean from its own, unchanged source under THUS's name, add THUS's libraries, check, release.
 #
-#   the tag v4.36.0-thus.N   builds Lean 4.36.0-thus.N and releases it. The tag is pushed, or made on GitHub's Releases page by
-#                            publishing a release with a new tag of that name on the thus branch: the build then fills that release in
+#   the tag v4.36.0-thus.N   builds Lean 4.36.0-thus.N, signs a record of the build and releases it. The tag is pushed, or made on
+#                            GitHub's Releases page by publishing a release with a new tag of that name on the thus branch: the build
+#                            then fills that release in
 #   run it by hand           builds a trial, 4.36.0-thus.<number>, and releases nothing
 #
 # The build itself is Lean's own recipe, build-template.yml, called with what Lean's own CI gives it for a release on
@@ -173,10 +174,54 @@ jobs:
           name: thus-lean
           path: release/*
 
+  # A signed record of the build. GitHub signs a statement that these very files came out of this run of this workflow, on its
+  # own machines, at the commit the tag names. The key is made for this one run and thrown away, and the statement goes into
+  # Sigstore's public log. Anyone checks it: gh attestation verify <the file> --repo <this repository>
+  attest:
+    name: Sign the build record
+    if: needs.identity.outputs.release == 'true'
+    needs: [identity, bundle]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: thus-lean
+          path: release
+      - name: Sign
+        id: attest
+        uses: actions/attest@v4
+        with:
+          subject-path: |
+            release/*.tar.zst
+            release/IDENTITY.txt
+            release/CHECKS.txt
+      - name: Keep the signed record for the release
+        env:
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          URL: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          [ -s "$BUNDLE" ] || { echo "::error::the signing step left no record"; exit 1; }
+          mkdir signed
+          # The name must not hold "linux.": elan takes the first file of a release whose name does for the Lean itself.
+          cp "$BUNDLE" signed/ATTESTATION.sigstore.json
+          {
+            echo '### The build record is signed'
+            echo
+            echo "$URL"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: signed
+          path: signed/*
+
   release:
     name: Release
     if: needs.identity.outputs.release == 'true'
-    needs: [identity, bundle]
+    needs: [identity, bundle, attest]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -188,9 +233,14 @@ jobs:
         with:
           name: thus-lean
           path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: signed
+          path: release
       - name: Release
         run: |
           want=${TAG#v}
+          [ -s release/ATTESTATION.sigstore.json ] || { echo "::error::the signed build record is not among the files to release"; exit 1; }
           {
             echo "Lean 4.36.0, built from its own unchanged source under the name $want, with THUS's theorems, strict mode, the audit and the \`thus\` tool added. Linux, x86-64."
             echo
@@ -212,6 +262,18 @@ jobs:
             echo '```'
             cat release/CHECKS.txt
             echo '```'
+            echo
+            echo '### A signed build record'
+            echo
+            echo "GitHub signed a statement that the Lean in this release, \`IDENTITY.txt\` and \`CHECKS.txt\` are the files that came out of [this run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID) of \`thus-lean.yml\`, at the commit this tag names. With GitHub's command line tool, next to the file you downloaded:"
+            echo
+            echo '```'
+            echo "gh attestation verify lean-$want-linux.tar.zst --repo $GITHUB_REPOSITORY \\"
+            echo "  --signer-workflow $GITHUB_REPOSITORY/.github/workflows/thus-lean.yml \\"
+            echo "  --source-ref refs/tags/$TAG --deny-self-hosted-runners"
+            echo '```'
+            echo
+            echo "It answers only when the file you hold is the file that was built. The statement is in this release too, as \`ATTESTATION.sigstore.json\`: with \`--bundle ATTESTATION.sigstore.json\` the check uses that copy."
           } > notes.md
           # A release that exists already was made on GitHub's Releases page, which is one way to make the tag: it is filled in
           # here, and is a pre-release no longer once the Lean and its two records are in it.

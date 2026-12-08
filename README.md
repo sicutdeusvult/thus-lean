@@ -106,10 +106,31 @@ After the build, the finished Lean has to pass [`thus/tests/run.sh`](thus/tests/
 
 What was checked, on which build, is in the release as `CHECKS.txt` and in the Lean: `thus identity` prints that too.
 
+### A signed build record
+
+From `v4.36.0-thus.2` on, GitHub signs a statement about every release: that the Lean in it, `IDENTITY.txt` and `CHECKS.txt`
+are the very files that came out of that run of [`thus-lean.yml`](.github/workflows/thus-lean.yml), on GitHub's own
+machines, at the commit the tag names. The key that signs is made for that one run and thrown away, and the statement
+goes into [Sigstore](https://www.sigstore.dev/)'s public log. A statement that names this workflow at a tag can only come
+from a run of the workflow as it is at that tag, which anyone can read. With GitHub's command line tool, next to the
+file you downloaded:
+
+```
+gh attestation verify lean-4.36.0-thus.2-linux.tar.zst --repo sicutdeusvult/thus-lean \
+  --signer-workflow sicutdeusvult/thus-lean/.github/workflows/thus-lean.yml \
+  --source-ref refs/tags/v4.36.0-thus.2 --deny-self-hosted-runners
+```
+
+It answers only when the file you hold is the file that was built. The statement is in the release too, as
+`ATTESTATION.sigstore.json`: with `--bundle ATTESTATION.sigstore.json` the check uses that copy. `v4.36.0-thus.1` was
+released before this and has no such record: its files are the same Lean and the same theorems, named by the SHA-256
+in its `SHA256SUMS.txt`.
+
 ## What this does not say
 
 - The record says the source is the official source. It does not say the program is the official program bit for bit:
   it is built from that source on GitHub's machines, in a run anyone can read, and nobody has compared the two programs.
+  The signed build record says which run made the file you hold. It does not compare that file with the official one.
 - A theorem proves what it states. THUS's theorems are about THUS's own rules and numbers. The programs on Solana that a
   coin then lives in are Meteora's, and they are tested against, not proven. THUS's own documents say where that line is.
 - Like every proof in Lean, these rest on Lean's kernel being right and on its three axioms.
@@ -126,7 +147,7 @@ What was checked, on which build, is in the release as `CHECKS.txt` and in the L
 
 Make a tag named `v4.36.0-thus.N` on the `thus` branch: push it, or publish a release with a new tag of that name on
 GitHub's Releases page. [`thus-lean.yml`](.github/workflows/thus-lean.yml) compares the source, builds Lean, adds THUS,
-runs the checks and puts the Lean and both records into the release. A build takes a few hours on GitHub's
+runs the checks, signs the build record and puts the Lean, both records and the signed one into the release. A build takes a few hours on GitHub's
 machines. Every push to the `thus` branch runs the short version in minutes, [`thus-check.yml`](.github/workflows/thus-check.yml):
 the comparison, and THUS's additions on the official Lean 4.36.0 release.
 
